@@ -793,6 +793,133 @@ app.post(["/api/students", "/api/student"], async (request, response) => {
   }
 });
 
+async function updateStudent(request, response) {
+  const studentId = request.params.studentId?.trim();
+  const sdmsCode = (
+    request.body.sdms_code ||
+    request.body.sdmsCode ||
+    studentId
+  )?.trim();
+  const fullName = (
+    request.body.full_names ||
+    request.body.full_name ||
+    request.body.fullName
+  )?.trim();
+  const email = request.body.email?.trim().toLowerCase();
+  const classId = (
+    request.body.class_id ||
+    request.body.classId
+  )?.trim();
+
+  if (!studentId) {
+    return response.status(400).json({ message: "studentId is required" });
+  }
+
+  if (!sdmsCode || !fullName || !email || !classId) {
+    return response.status(400).json({
+      message: "sdms_code, full_names, email, and class_id are required",
+    });
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return response.status(400).json({ message: "Invalid email address" });
+  }
+
+  try {
+    const classResult = await pool.query(
+      "SELECT id, class_name FROM classes WHERE id = $1",
+      [classId]
+    );
+
+    if (classResult.rows.length === 0) {
+      return response.status(404).json({ message: "Class not found" });
+    }
+
+    const result = await pool.query(
+      `
+      UPDATE students
+      SET sdms_code = $1,
+          full_name = $2,
+          email = $3,
+          class_id = $4
+      WHERE sdms_code = $5
+      RETURNING sdms_code, full_name, email, class_id, created_at
+      `,
+      [sdmsCode, fullName, email, classId, studentId]
+    );
+
+    if (result.rows.length === 0) {
+      return response.status(404).json({ message: "Student not found" });
+    }
+
+    return response.status(200).json({
+      message: "Student updated successfully",
+      student: {
+        ...result.rows[0],
+        class_name: classResult.rows[0].class_name,
+      },
+    });
+  } catch (error) {
+    if (error.code === "23505") {
+      return response.status(409).json({
+        message: "A student with this sdms_code or email already exists",
+      });
+    }
+
+    if (error.code === "23503") {
+      return response.status(404).json({ message: "Class not found" });
+    }
+
+    console.error("Failed to update student:", error);
+    return response.status(500).json({ message: "Failed to update student" });
+  }
+}
+
+app.put(["/api/students/:studentId", "/api/student/:studentId"], updateStudent);
+app.patch(["/api/students/:studentId", "/api/student/:studentId"], updateStudent);
+
+app.delete(["/api/students/:studentId", "/api/student/:studentId"], async (request, response) => {
+  const studentId = request.params.studentId?.trim();
+
+  if (!studentId) {
+    return response.status(400).json({ message: "studentId is required" });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "DELETE FROM student_payments WHERE student_id = $1",
+      [studentId]
+    );
+    const result = await client.query(
+      `
+      DELETE FROM students
+      WHERE sdms_code = $1
+      RETURNING sdms_code, full_name, email, class_id
+      `,
+      [studentId]
+    );
+
+    if (result.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return response.status(404).json({ message: "Student not found" });
+    }
+
+    await client.query("COMMIT");
+    return response.status(200).json({
+      message: "Student deleted successfully",
+      student: result.rows[0],
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Failed to delete student:", error);
+    return response.status(500).json({ message: "Failed to delete student" });
+  } finally {
+    client.release();
+  }
+});
+
 app.post(["/api/parents/students", "/api/parents/:parentId/students"], async (request, response) => {
   const parentId = (
     request.params.parentId ||
