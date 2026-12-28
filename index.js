@@ -50,13 +50,20 @@ function optionalText(value) {
   return trimmedValue || null;
 }
 
-const pool = new Pool({
-  host: process.env.DB_HOST || "localhost",
-  port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_NAME || "kiziguro_db",
-  user: process.env.DB_USER || "postgres",
-  password: process.env.DB_PASSWORD,
-});
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_SSL === "false"
+        ? false
+        : { rejectUnauthorized: false },
+    })
+  : new Pool({
+      host: process.env.DB_HOST || "localhost",
+      port: Number(process.env.DB_PORT || 5432),
+      database: process.env.DB_NAME || "kiziguro_db",
+      user: process.env.DB_USER || "postgres",
+      password: process.env.DB_PASSWORD,
+    });
 
 async function initializeDatabase() {
   await pool.query(`CREATE SEQUENCE IF NOT EXISTS users_id_seq START WITH 1`);
