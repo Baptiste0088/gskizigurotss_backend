@@ -1544,7 +1544,7 @@ app.post("/api/auth/login", async (request, response) => {
   try {
     const result = await pool.query(
       `
-      SELECT full_name, password_hash, role, status
+      SELECT id, full_name, phone_number, email, password_hash, role, status
       FROM users
       WHERE email = $1 OR phone_number = $1
       LIMIT 1
@@ -1578,6 +1578,14 @@ app.post("/api/auth/login", async (request, response) => {
       message: "Login successful",
       fullName: user.full_name,
       role: user.role,
+      user: {
+        id: user.id,
+        full_name: user.full_name,
+        phone_number: user.phone_number,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+      },
     });
   } catch (error) {
     console.error("Login failed:", error);
